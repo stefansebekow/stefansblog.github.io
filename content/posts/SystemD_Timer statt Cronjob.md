@@ -39,15 +39,17 @@ OnCalendar=*-*-* 03:30:00
 WantedBy=timers.target
 ```
 
-Der `[Unit]`-Block bildet den Kopf und Namen jeder `systemd`-Konfigurationsdatei. Er dient der Identifikation und der Definition von Abhängigkeiten:
+**Der `[Unit]`-Block**: bildet den Kopf und Namen jeder `systemd`-Konfigurationsdatei. Er dient der Identifikation und der Definition von Abhängigkeiten:
 
-* **Beschreibung (`Description=`)**: Ein frei wählbarer, prägnanter Klartextname. Dieser erscheint später in den System-Logs (`journalctl`) und Statusabfragen (`systemctl status`), was das Troubleshooting und die Identifikation des Timers erheblich erleichtert.
+**(`Description=`)**: Ein frei wählbarer, prägnanter Klartextname. Dieser erscheint später in den System-Logs, was die Identifikation des Timers bei Problemen erheblich erleichtert.
 
-Das Herzstück `[Timer]` der .timer-Datei definiert das "Wann". Hier wird exakt festgelegt, unter welchen Bedingungen und in welchen Intervallen der Timer den gekoppelten Service triggern soll:
-* **Zeitdefinition (`OnCalendar=`)**: Bestimmt den Ausführungszeitpunkt basierend auf Echtzeit-Ereignissen (z. B. `*-*-* 03:30:00` für täglich um 03:30 Uhr).
+**Der`[Timer]`** definiert das "Wann". Hier wird exakt festgelegt, unter welchen Bedingungen und in welchen Intervallen der Timer den gekoppelten Service triggern soll
 
-`[Install]`: Das ist der Autostart-Eintrag für den Timer. Er legt fest, wann die Konfiguration aktiv werden soll.
-* **WantedBy=timers.target**: Sagt dem System: „Sobald der Server hochfährt und die Zeitschaltuhren geladen werden, starte diesen Timer automatisch mit.“ Ohne diesen Eintrag würde der Timer nach einem System-Neustart einfach ausbleiben.
+**Die Zeitdefinition (`OnCalendar=`)**: Bestimmt den Ausführungszeitpunkt basierend auf Echtzeit-Ereignissen (z. B. `*-*-* 03:30:00` für täglich um 03:30 Uhr).
+
+**`[Install]`**: Das ist der Autostart-Eintrag für den Timer. Er legt fest, wann die Konfiguration aktiv werden soll.
+
+**`WantedBy=timers.target`**: Sagt dem System: „Sobald der Server hochfährt und die Zeitschaltuhren geladen werden, starte diesen Timer automatisch mit.“ Ohne diesen Eintrag würde der Timer nach einem System-Neustart einfach ausbleiben.
 
 ### Service
 
@@ -64,17 +66,15 @@ Type=oneshot
 ExecStart=/usr/local/sbin/scheduled-reboot
 ```
 
-* **Abhängigkeiten (z. B. `After=`)**: Hier lässt sich festlegen, welche Systemdienste (wie das Netzwerk oder gemountete Dateisysteme) bereits aktiv sein müssen, bevor dieser Timer überhaupt geladen oder berücksichtigt werden darf!
-* **`After=multi-user.target`**  
-Das `multi-user.target` repräsentiert den Zustand, in dem der Server vollständig hochgefahren ist und alle Standard-Dienste (wie SSH oder Docker) aktiv sind. Da das Skript über `loginctl` prüft, ob noch Benutzer angemeldet sind, macht diese Abfrage erst Sinn, wenn das System im regulären Betrieb läuft und nicht zum Beispiel beim Boot. 
+**Abhängigkeiten (z. B. `After=`)**: Hier lässt sich festlegen, welche Systemdienste (wie das Netzwerk oder gemountete Dateisysteme) bereits aktiv sein müssen, bevor dieser Timer überhaupt geladen oder berücksichtigt werden darf!
 
-* **`Type=oneshot`**  
-  Dieser Typ ist ideal für Aufgaben, die eine kurze, definierte Aktion ausführen und sich danach wieder beenden. Im Gegensatz zu dauerhaften Hintergrunddiensten wartet `systemd` bei `oneshot` exakt so lange, bis das Skript komplett durchgelaufen ist, und wechselt erst dann den Status der Unit auf "beendet".
+**`After=multi-user.target`**: Das `multi-user.target` repräsentiert den Zustand, in dem der Server vollständig hochgefahren ist und alle Standard-Dienste (wie SSH oder Docker) aktiv sind. Da das Skript über `loginctl` prüft, ob noch Benutzer angemeldet sind, macht diese Abfrage erst Sinn, wenn das System im regulären Betrieb läuft und nicht zum Beispiel beim Boot. 
 
-* **`ExecStart=/usr/local/sbin/scheduled-reboot`**  
+**`Type=oneshot`**: Dieser Typ ist ideal für Aufgaben, die eine kurze, definierte Aktion ausführen und sich danach wieder beenden. Im Gegensatz zu dauerhaften Hintergrunddiensten wartet `systemd` bei `oneshot` exakt so lange, bis das Skript komplett durchgelaufen ist, und wechselt erst dann den Status der Unit auf "beendet".
 
-Hier wird der absolute Pfad zu dem Befehl oder Skript definiert, das beim Aktivieren der Unit ausgeführt werden soll. *Wichtig zu wissen:* `systemd` sucht nicht in den Standard-Umgebungsvariablen (`$PATH`) nach Befehlen. Daher ist die Angabe des vollständigen, absoluten Pfads (`/usr/local/sbin/...` statt nur `scheduled-reboot`) hier zwingend erforderlich.
+**`ExecStart=/usr/local/sbin/scheduled-reboot`**  
 
+Hier wird der absolute Pfad zu dem Befehl oder Skript definiert, das beim Aktivieren der Unit ausgeführt werden soll. *Wichtig:* `systemd` sucht nicht in den Standard-Umgebungsvariablen (`$PATH`) nach Befehlen. Daher ist die Angabe des vollständigen, absoluten Pfads (`/usr/local/sbin/...` statt nur `scheduled-reboot`) hier zwingend erforderlich.
 
 ## Das Skript
 
@@ -136,6 +136,6 @@ Ein klassischer Cron-Eintrag wäre unbestreitbar kürzer:
 
 Für Kleinstaufgaben spricht auch weiterhin absolut nichts gegen Cron. Wer jedoch `systemd.timer` nutzt profitiert von mächtigen und zeitgemäßen Bordmitteln, die Cron standardmäßig fehlen. Einige Beispiele:
 
-* **`RandomizedDelaySec=`**: Verhindert, dass zum Beispiel mehrere Container oder VMs exakt zur selben Sekunde die Festplatten des Hypervisors mit einem Reboot stressen.
-* **Zentrales Logging**: Keine lokalen System-Mails, sondern nahtlose Integration in das `journald`-Logsystem.
-* **Abhängigkeiten**: Ein Timer kann explizit darauf warten, bis das Netzwerk oder ein bestimmter Mount-Point oder ein anderer Service etc. bereit ist.
+**Bordmittel: `RandomizedDelaySec=`**: Verhindert, dass zum Beispiel mehrere Container oder VMs exakt zur selben Sekunde die Festplatten des Hypervisors mit einem Reboot stressen.
+**Zentrales Logging**: Keine lokalen System-Mails, sondern nahtlose Integration in das `journald`-Logsystem.
+**Abhängigkeiten**: Ein Timer kann explizit darauf warten, bis das Netzwerk oder ein bestimmter Mount-Point oder ein anderer Service etc. bereit ist.
