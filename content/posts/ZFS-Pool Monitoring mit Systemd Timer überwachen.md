@@ -10,11 +10,13 @@ tags:
   - Monitoring
 ---
 
-Dieser Artikel beschreibt eine Lösung, um ZFS-Pools auf einem Proxmox-Server zu überwachen. Proxmox bringt dafür kein passendes Bordmittel mit. Die Lösung ersetzt kein professionelles Monitoring, zum Beispiel per SNMP, sondern dient als zusätzliche Absicherung für kritische Ereignisse.
+Dieser Artikel beschreibt eine Lösung, um ZFS-Pools auf einem Proxmox-Server zu überwachen. Sie ersetzt kein professionelles Monitoring, zum Beispiel per SNMP, sondern dient als zusätzliche Absicherung bei kritischen Ereignissen.
 
-Nehmen wir als Beispiel das Homelab, mit dem ich zu Hause arbeite. Ich möchte einfach eine Info bekommen, wenn eine Festplatte ausfällt. Dafür prüft das Skript regelmäßig den Zustand der ZFS-Pools und verschickt bei Problemen eine E-Mail über SMTP. Der Vorteil: Wenn ein Mail-Relay zur Verfügung steht, ist die Lösung in etwa fünf Minuten eingerichtet.
+Als Beispiel dient mein Homelab. Ich möchte eine Benachrichtigung erhalten, wenn eine Festplatte ausfällt. Dafür prüft das Skript regelmäßig den Zustand der ZFS-Pools und verschickt bei Problemen eine E-Mail über SMTP. Wenn bereits ein Mail-Relay zur Verfügung steht, ist die Lösung in etwa fünf Minuten eingerichtet.
 
-Wichtig ist, dass Hardware und Erreichbarkeit des Servers bei einem Einsatz, bei dem es darauf ankommt, weiterhin extern überwacht werden müssen. Fällt der Server aus oder kann er keine E-Mails mehr versenden, funktioniert auch diese Benachrichtigung nicht. Versteht die Lösung daher als zusätzlichen Alarmweg und richtet sie natürlich ein und testet, ob die Meldungen tatsächlich ankommen.
+Wichtig: Hardware und Erreichbarkeit des Servers sollten weiterhin extern überwacht werden. Fällt der Server aus oder kann er keine E-Mails mehr versenden (das prüft unser Skript nicht!), funktioniert auch diese Benachrichtigung nicht. Versteht die Lösung daher als zusätzlichen Alarmweg und testet, ob die Meldungen tatsächlich ankommen.
+
+**Update:** Diese Anleitung zeigt eine einfache, polling-basierte Lösung mit einem Skript und einem systemd-Timer. ZFS bringt mit dem [ZFS Event Daemon (ZED)](https://openzfs.github.io/openzfs-docs/Basic%20Concepts/Operations/Troubleshooting.html) mittlerweile aber auch ein ereignisbasiertes Werkzeug mit, das ZFS-Ereignisse verarbeitet und über passende Erweiterungen Benachrichtigungen auslösen kann. Ein Freund, der diesen Artikel heute gelesen hat, hat mich darauf hingewiesen, dass ZED beziehungsweise `zpool events` eine Alternative zum regelmäßigen Abfragen per Skript sein können. Das kann weniger eigene Konfiguration bedeuten. Für dieses Beispiel bleibe ich jedoch bei meinem Skript. Vielen Dank an [Sergeant Biggs](https://blog.sergeantbiggs.net) für den Hinweis!
 
 ## Das Prüfskript
 
@@ -23,53 +25,51 @@ Zuerst legen wir das Skript `/usr/local/sbin/zfs_pool_check.sh` an:
 ```bash
 nano /usr/local/sbin/zfs_pool_check.sh
 ```
-Dort kommt folgender Inhalt hinein. foobar@mail.net ersetzt ihr durch die Adresse, an die die Meldungen gehen sollen:
+Dort kommt folgender Inhalt hinein. mail@some.example ersetzt ihr durch die Adresse, an die die Meldungen gehen sollen:
 
 ```bash
 #!/bin/bash
 set -uo pipefail
 
-EMAIL_ADDRESS="foobar@mail.net"
-HOSTNAME= $ (hostname -f 2>/dev/null || hostname)
+EMAIL_ADDRESS="mail@some.example"
+HOST="$(hostname -f 2>/dev/null || hostname)"
 
-pools= $ (zpool list -H -o name 2>/dev/null) || {
-    echo "zpool list failed on  $ HOSTNAME" \
-        | mail -s "ZFS Alert: zpool list failed ( $ HOSTNAME)" " $ EMAIL_ADDRESS"
+pools=$(zpool list -H -o name 2>/dev/null) || {
+    echo "zpool list failed on $HOST" \
+        | mail -s "ZFS Alert: zpool list failed ($HOST)" "$EMAIL_ADDRESS"
     exit 1
 }
 
-if [ -z " $ pools" ]; then
-    echo "No ZFS pools found on  $ HOSTNAME" \
-        | mail -s "ZFS Alert: No pools found ( $ HOSTNAME)" "$EMAIL_ADDRESS"
+if [ -z "$pools" ]; then
+    echo "No ZFS pools found on $HOST" \
+        | mail -s "ZFS Alert: No pools found ($HOST)" "$EMAIL_ADDRESS"
     exit 1
 fi
 
 rc=0
 
-for pool in  $ pools; do
-    health= $ (zpool list -H -o health "$pool" 2>/dev/null) || {
-        echo "Could not read the status of pool $pool on  $ HOSTNAME" \
-            | mail -s "ZFS Alert: Could not read pool status ( $ HOSTNAME)" " $ EMAIL_ADDRESS"
+for pool in $pools; do
+    health=$(zpool list -H -o health "$pool" 2>/dev/null) || {
+        echo "Could not read the status of pool $pool on $HOST" \
+            | mail -s "ZFS Alert: Could not read pool status ($HOST)" "$EMAIL_ADDRESS"
         rc=1
         continue
     }
 
-    case " $ health" in
+    case "$health" in
         ONLINE)
             ;;
         *)
             printf 'ZFS Pool %s is %s on %s\n\n%s\n' \
-                " $ pool" " $ health" " $ HOSTNAME" " $ (zpool status -x "$pool")" \
-                | mail -s "ZFS Alert: Pool $pool  $ health ( $ HOSTNAME)" " $ EMAIL_ADDRESS"
+                "$pool" "$health" "$HOST" "$(zpool status -x "$pool")" \
+                | mail -s "ZFS Alert: Pool $pool $health ($HOST)" "$EMAIL_ADDRESS"
             rc=1
             ;;
     esac
 done
 
-exit " $ rc"
+exit "$rc"
 ```
-
-
 
 Danach machen wir das Skript ausführbar:
 
@@ -79,7 +79,7 @@ chmod 755 /usr/local/sbin/zfs_pool_check.sh
 
 ## Postfix und Mail-Befehl installieren
 
-Für den Versand verwenden wir Postfix als SMTP-Relay und `bsd-mailx` für den `mail`-Befehl:
+Für den Versand verwenden wir hier Postfix als SMTP-Relay und `bsd-mailx` für den `mail`-Befehl. Alternativ wäre ein schlankerer SMTP-Client wie msmtp eine mögliche Alternative: 
 
 ```bash
 apt update
@@ -131,7 +131,7 @@ Manche SMTP-Anbieter erlauben nur bestimmte Absenderadressen. Wenn euer Relay ei
 Dazu legen wir die Datei `/etc/postfix/sender_canonical_maps` an:
 
 ```text
-/.+/ foobar@mail.net
+/.+/ mail@some.example
 ```
 
 Danach konfigurieren wir Postfix entsprechend:
@@ -154,7 +154,7 @@ systemctl reload postfix
 Dann schicken wir eine Test-Mail an die gewünschte Empfängeradresse:
 
 ```bash
-echo "Testmail vom ZFS-Monitoring" | mail -s "Postfix-Test" foobar@mail.net
+echo "Testmail vom ZFS-Monitoring" | mail -s "Postfix-Test" mail@some.example
 ```
 
 Die letzten Postfix-Meldungen lassen sich im Journal kontrollieren:
